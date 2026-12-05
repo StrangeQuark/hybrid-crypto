@@ -1,5 +1,6 @@
 package io.github.strangequark.hybridcrypto;
 
+import io.github.strangequark.hybridcrypto.spi.KeyFormat;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.junit.jupiter.api.Test;
 
@@ -171,6 +172,50 @@ class HybridCryptoTest {
             assertThrows(IllegalArgumentException.class, () -> CRYPTO.importPrivateKey(
                     new byte[HybridCrypto.MAX_KEY_BYTES + 1], KeyFormats.DER));
         }
+    }
+
+    @Test
+    void rejectNoncanonicalRecipientCoordinatesInEveryKeyFormat() throws Exception {
+        byte[] highBit = Vectors.load("xwing-1").bytes("pk");
+        highBit[highBit.length - 1] |= (byte) 0x80;
+        byte[] unreduced = highBit.clone();
+        // 2^255 - 19 + 9, a second X25519 encoding for the base point.
+        Arrays.fill(unreduced, 1184, unreduced.length, (byte) 0xff);
+        unreduced[1184] = (byte) 0xf6;
+        unreduced[unreduced.length - 1] = 0x7f;
+        String oid = new XWingHpke().keyOid();
+        for (var format : KeyFormats.values()) {
+            for (byte[] raw : new byte[][] {highBit, unreduced}) {
+                byte[] encoded = format.encodePublic(oid, raw);
+                assertThrows(IllegalArgumentException.class, () -> CRYPTO.importPublicKey(encoded, format));
+            }
+        }
+    }
+
+    @Test
+    void enforcesCustomKeyFormatOwnershipAndExportBounds() throws Exception {
+        var format = new KeyFormat() {
+            @Override public byte[] decodePrivate(String oid, int size, byte[] encoded) { return encoded; }
+            @Override public byte[] encodePrivate(String oid, byte[] raw) { return raw; }
+            @Override public byte[] encodePublic(String oid, byte[] raw) {
+                return new byte[HybridCrypto.MAX_KEY_BYTES + 1];
+            }
+            @Override public byte[] decodePublic(String oid, int size, byte[] encoded) {
+                throw new UnsupportedOperationException();
+            }
+        };
+        var vector = Vectors.load("xwing-1");
+        byte[] seed = vector.bytes("sk");
+        assertThrows(IllegalArgumentException.class, () -> CRYPTO.importPrivateKey(seed, format));
+        assertArrayEquals(vector.bytes("sk"), seed);
+        try (var key = CRYPTO.importPrivateKey(seed, KeyFormats.RAW)) {
+            assertThrows(CryptoException.class, () -> CRYPTO.exportPrivateKey(key, format));
+            assertArrayEquals(seed, CRYPTO.exportPrivateKey(key, KeyFormats.RAW));
+        }
+        var publicKey = CRYPTO.importPublicKey(vector.bytes("pk"), KeyFormats.RAW);
+        assertThrows(IllegalArgumentException.class, () -> CRYPTO.exportPublicKey(publicKey, format));
+        var signingKey = CRYPTO.importSigningPublicKey(Vectors.load("rfc10073").bytes("pk"), KeyFormats.RAW);
+        assertThrows(IllegalArgumentException.class, () -> CRYPTO.exportSigningPublicKey(signingKey, format));
     }
 
     @Test

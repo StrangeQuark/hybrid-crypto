@@ -45,8 +45,12 @@ public final class HybridCrypto {
 
     /** Generate an ephemeral pair for each selected suite and exercise its configured provider. */
     public void validateCapabilities() {
+        byte[] message = {1};
+        byte[] associatedData = {2};
+        byte[] changed = {0};
         try (HybridSigningKeyPair pair = generateSigningKeyPair()) {
-            if (!verify(EMPTY, sign(EMPTY, pair.getPrivate()), pair.getPublic())) {
+            HybridSignature signature = sign(message, pair.getPrivate());
+            if (!verify(message, signature, pair.getPublic()) || verify(changed, signature, pair.getPublic())) {
                 throw new CryptoException("Signing provider capability check failed");
             }
         }
@@ -57,16 +61,33 @@ public final class HybridCrypto {
                 byte[] expected = result.getSharedSecret().copyBytes();
                 byte[] actual = recovered.copyBytes();
                 try {
-                    if (!MessageDigest.isEqual(expected, actual)
-                            || decrypt(encrypt(EMPTY, pair.getPublic()), pair.getPrivate()).length != 0) {
+                    if (!MessageDigest.isEqual(expected, actual)) {
                         throw new CryptoException("Encryption provider capability check failed");
                     }
                 } finally {
                     Arrays.fill(expected, (byte) 0);
                     Arrays.fill(actual, (byte) 0);
                 }
+                EncryptedPayload payload = encrypt(message, pair.getPublic(), associatedData);
+                if (!Arrays.equals(message, decrypt(payload, pair.getPrivate(), associatedData))) {
+                    throw new CryptoException("Encryption provider capability check failed");
+                }
+                requireDecryptionFailure(payload, pair.getPrivate(), changed);
+                byte[] modified = payload.getCiphertext();
+                modified[modified.length - 1] ^= 1;
+                requireDecryptionFailure(new EncryptedPayload(payload.suite(), payload.getEncapsulation(), modified),
+                        pair.getPrivate(), associatedData);
             }
         }
+    }
+
+    private void requireDecryptionFailure(EncryptedPayload payload, HybridPrivateKey key, byte[] associatedData) {
+        try {
+            wipe(decrypt(payload, key, associatedData));
+        } catch (CryptoException expected) {
+            return;
+        }
+        throw new CryptoException("Encryption provider accepted unauthenticated data");
     }
 
     public HybridKeyPair generateKeyPair() {
@@ -129,6 +150,7 @@ public final class HybridCrypto {
         }
     }
 
+    /** Encapsulate for a KEM protocol using a recipient key dedicated to that protocol. */
     public EncapsulationResult encapsulate(HybridPublicKey key) {
         EncryptionSuite suite = requireEncryption();
         requireSuite(suite, key.suite());
@@ -148,7 +170,7 @@ public final class HybridCrypto {
         }
     }
 
-    /** Recover a KEM secret. Protocol-level confirmation is required, including for wrong keys. */
+    /** Recover a KEM secret with a dedicated recipient key. The protocol must confirm the resulting key. */
     public SharedSecret decapsulate(Encapsulation encapsulation, HybridPrivateKey key) {
         EncryptionSuite suite = requireEncryption();
         requireSuite(suite, key.suite());
@@ -237,12 +259,12 @@ public final class HybridCrypto {
     public byte[] exportPublicKey(HybridPublicKey key, KeyFormat format) {
         EncryptionSuite selected = requireEncryption();
         requireSuite(selected, key.suite());
-        return format.encodePublic(selected.keyOid(), key.snapshot());
+        return boundedEncoding(format.encodePublic(selected.keyOid(), key.snapshot()));
     }
 
     public byte[] exportSigningPublicKey(HybridSigningPublicKey key, KeyFormat format) {
         requireSuite(signing, key.suite());
-        return format.encodePublic(signing.keyOid(), key.snapshot());
+        return boundedEncoding(format.encodePublic(signing.keyOid(), key.snapshot()));
     }
 
     /** Return plaintext private key bytes. The caller must protect and clear this copy. */
@@ -306,7 +328,7 @@ public final class HybridCrypto {
         limit(encoded, MAX_KEY_BYTES, "Encoded key");
         byte[] raw = null;
         try {
-            raw = format.decodePrivate(suite.keyOid(), suite.privateKeySize(), encoded);
+            raw = independentSecret(format.decodePrivate(suite.keyOid(), suite.privateKeySize(), encoded), encoded);
             exact(raw, suite.privateKeySize());
             suite.validatePrivateKey(raw);
             return raw;
@@ -320,15 +342,26 @@ public final class HybridCrypto {
         byte[] raw = key.snapshot();
         byte[] encoded = null;
         try {
-            encoded = format.encodePrivate(suite.keyOid(), raw);
-            limit(encoded, MAX_KEY_BYTES, "Encoded key");
-            return encoded;
+            encoded = independentSecret(format.encodePrivate(suite.keyOid(), raw), raw);
+            return boundedEncoding(encoded);
         } catch (RuntimeException failure) {
             wipe(encoded);
             throw new CryptoException("Private key export failed");
         } finally {
             Arrays.fill(raw, (byte) 0);
         }
+    }
+
+    private static byte[] independentSecret(byte[] output, byte[] borrowed) {
+        if (output == borrowed) {
+            throw new IllegalArgumentException("Key format returned a borrowed secret buffer");
+        }
+        return output;
+    }
+
+    private static byte[] boundedEncoding(byte[] encoded) {
+        limit(encoded, MAX_KEY_BYTES, "Encoded key");
+        return encoded;
     }
 
     private static String fingerprintDer(byte[] der) {

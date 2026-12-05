@@ -24,17 +24,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
       - name: Verify release tag
         run: |
-          mvn -B -q org.apache.maven.plugins:maven-help-plugin:3.6.0:evaluate \
+          mvn -B -C -q org.apache.maven.plugins:maven-help-plugin:3.6.0:evaluate \
             -Dexpression=project.version -Doutput="$RUNNER_TEMP/maven-release-version"
           version=$(<"$RUNNER_TEMP/maven-release-version")
           if [[ "$GITHUB_REF_TYPE" != tag || ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo 'Dispatch from a vMAJOR.MINOR.PATCH tag matching the Maven version.'
             exit 1
           fi
-      - run: mvn -B -ntp -Pdistribution clean verify
+      - run: mvn -B -C -ntp -Pdistribution clean verify
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-release-artifacts
@@ -60,7 +59,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-          cache: maven
           server-id: central
           server-username: CENTRAL_USERNAME
           server-password: CENTRAL_PASSWORD
@@ -71,4 +69,4 @@ jobs:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
           MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
-        run: mvn -B -ntp -Pdistribution,central-release clean deploy
+        run: mvn -B -C -ntp -Pdistribution,central-release clean deploy
