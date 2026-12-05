@@ -38,7 +38,7 @@
     <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
     <project.build.outputTimestamp>2026-12-03T00:00:00Z</project.build.outputTimestamp>
     <bouncycastle.version>1.87</bouncycastle.version>
-    <spring-boot.version>3.5.16</spring-boot.version>
+    <spring-boot.version>4.2.0</spring-boot.version>
     <junit.version>5.14.5</junit.version>
     <jmh.version>1.37</jmh.version>
   </properties>
