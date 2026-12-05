@@ -23,6 +23,31 @@ class HpkeInteroperabilityTest {
     }
 
     @Test
+    void retainedRecipientKeyOpensExistingEnvelopeAfterRotation() throws Exception {
+        Vectors vector = Vectors.load("go-hpke");
+        byte[] aad = vector.bytes("aad");
+        byte[] originalKey;
+        try (var key = CRYPTO.importPrivateKey(vector.bytes("sk"), KeyFormats.RAW)) {
+            originalKey = CRYPTO.exportPrivateKey(key, KeyFormats.DER);
+        }
+
+        var restarted = HybridCrypto.builder().experimentalAlgorithmsEnabled(true).build();
+        try (var replacement = restarted.generateKeyPair();
+             var retained = restarted.importPrivateKey(originalKey, KeyFormats.DER)) {
+            var existing = restarted.decodeEncryptedPayload(vector.bytes("wire"));
+            var fresh = restarted.decodeEncryptedPayload(
+                    restarted.encrypt(vector.bytes("message"), replacement.getPublic(), aad).encode());
+
+            assertArrayEquals(vector.bytes("message"), restarted.decrypt(existing, retained, aad));
+            assertArrayEquals(vector.bytes("message"), restarted.decrypt(fresh, replacement.getPrivate(), aad));
+            assertThrows(CryptoException.class, () -> restarted.decrypt(existing, replacement.getPrivate(), aad));
+            assertThrows(CryptoException.class, () -> restarted.decrypt(fresh, retained, aad));
+        } finally {
+            java.util.Arrays.fill(originalKey, (byte) 0);
+        }
+    }
+
+    @Test
     @EnabledIfSystemProperty(named = "hybrid.crypto.goInterop", matches = "true")
     void goOpensJavaAes256GcmEnvelope() throws Exception {
         Vectors vector = Vectors.load("go-hpke");

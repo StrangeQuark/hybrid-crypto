@@ -7,6 +7,7 @@ import org.bouncycastle.crypto.SecretWithEncapsulation;
 import org.bouncycastle.crypto.hpke.HPKE;
 import org.bouncycastle.crypto.hpke.HPKEContextWithEncapsulation;
 import org.bouncycastle.math.ec.rfc7748.X25519;
+import org.bouncycastle.math.ec.rfc7748.X25519Field;
 import org.bouncycastle.pqc.crypto.xwing.XWingKEMExtractor;
 import org.bouncycastle.pqc.crypto.xwing.XWingKEMGenerator;
 import org.bouncycastle.pqc.crypto.xwing.XWingKeyGenerationParameters;
@@ -18,6 +19,7 @@ import javax.security.auth.DestroyFailedException;
 import java.security.GeneralSecurityException;
 import java.security.InvalidKeyException;
 import java.security.SecureRandom;
+import java.util.Arrays;
 
 final class XWingHpke implements EncryptionSuite {
     private static final int PUBLIC_SIZE = 1216;
@@ -103,8 +105,19 @@ final class XWingHpke implements EncryptionSuite {
         return new HPKE(HPKE.mode_base, HPKE.kem_X_WING, HPKE.kdf_HKDF_SHA256, HPKE.aead_AES_GCM256);
     }
 
-    private static XWingPublicKeyParameters publicKey(byte[] raw) {
+    private static XWingPublicKeyParameters publicKey(byte[] raw) throws InvalidKeyException {
         exact(raw, PUBLIC_SIZE);
+        // X-Wing hashes the exact recipient key bytes. A seed-derived key always has
+        // a canonical u-coordinate, even though X25519 itself accepts other encodings.
+        int offset = PUBLIC_SIZE - X25519.POINT_SIZE;
+        int[] u = X25519Field.create();
+        X25519Field.decode255(raw, offset, u, 0);
+        X25519Field.normalize(u);
+        byte[] canonical = new byte[X25519.POINT_SIZE];
+        X25519Field.encode(u, canonical);
+        if (!Arrays.equals(raw, offset, raw.length, canonical, 0, canonical.length)) {
+            throw new InvalidKeyException("Invalid X-Wing public key");
+        }
         return new XWingPublicKeyParameters(raw);
     }
 

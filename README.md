@@ -117,9 +117,10 @@ and key purpose. A fingerprint is the lowercase SHA-256 hex digest of canonical
 public-key DER. Pin or validate fingerprints over a trusted channel.
 
 ```java
-try (var sent = crypto.encapsulate(recipient.getPublic())) {
+try (var kemRecipient = crypto.generateKeyPair();
+     var sent = crypto.encapsulate(kemRecipient.getPublic())) {
     byte[] wire = sent.getEncapsulation().encode();
-    try (var received = crypto.decapsulate(crypto.decodeEncapsulation(wire), recipient.getPrivate())) {
+    try (var received = crypto.decapsulate(crypto.decodeEncapsulation(wire), kemRecipient.getPrivate())) {
         // The sender's sent.getSharedSecret() and the receiver's received are destroyable.
         // Use copyBytes() only in the key schedule defined by your protocol.
     }
@@ -129,8 +130,10 @@ try (var sent = crypto.encapsulate(recipient.getPublic())) {
 Use the KEM API inside a protocol that defines key derivation, transcript binding,
 peer authentication and explicit key confirmation. Valid-length invalid
 encapsulations can yield a different secret through implicit rejection. Use
-`encrypt` and `decrypt` for message protection. Give independent protocols and
-cryptographic suites separate key pairs.
+`encrypt` and `decrypt` for message protection. Give HPKE and any raw KEM
+protocol separate recipient key pairs. Access to the raw KEM secret for an
+HPKE encapsulation would allow recovery of that message's encryption key.
+Keep both components of a composite signing key exclusive to that key pair.
 
 ### Key storage
 
@@ -158,13 +161,14 @@ lifetimes.
   bytes. A hardware-native key handle or remote signer requires a separate
   integration and security review.
 
-## Spring Boot 3.5
+## Spring Boot
 
 Add the starter to an existing Spring Boot application. The application supplies
-Spring Boot and manages its version. The public baseline is 3.5.16, the final
-OSS patch of the 3.5 line. Applications that require continued patches on 3.5
-need a supported distribution or can use the Spring-independent core. See
-[Spring Boot 3.5.16 and its support status](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/).
+Spring Boot and manages its runtime version. This project builds and tests the
+starter against Spring Boot 4.2.0. Applications on 3.5 need a supported
+distribution for ongoing security fixes.
+[Spring Boot 4.2.0 release](https://spring.io/blog/2026/11/19/spring-boot-4-2-0-available-now/),
+[Spring Boot 3.5 support status](https://spring.io/blog/2026/06/25/spring-boot-3-5-16-available-now/).
 
 ```xml
 <dependency>
@@ -212,7 +216,10 @@ algorithms enabled and no explicit encryption suite, the default is
 Use `enabled: false` to disable auto-configuration, supply a `HybridCrypto` bean
 to control the service, or supply a `CryptoProvider` bean for suite resolution.
 
-The starter probes configured capabilities with transient keys and no I/O.
+At startup, the starter exercises each configured suite with transient keys.
+It verifies a signature against the original and an altered message. When
+encryption is enabled it also checks KEM agreement, plaintext recovery, and
+rejection of altered ciphertext and associated data.
 Explicitly setting `register-bouncy-castle-provider: true` appends the built-in
 BC provider to the JVM list after validation. It preserves an existing matching
 provider and rejects conflicting names and custom-provider combinations. The

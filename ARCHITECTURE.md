@@ -124,6 +124,11 @@ exchange.
 | Composite public | 1952-byte ML-DSA-65 public key followed by 32-byte Ed25519 public key | `1.3.6.1.5.5.7.6.48` |
 | Composite private | 32-byte ML-DSA-65 seed followed by 32-byte Ed25519 seed | same |
 
+X-Wing recipient key import checks the ML-KEM modulus and requires a canonical,
+contributory X25519 public coordinate. X-Wing includes the supplied coordinate
+bytes in its combiner. An alternative encoding of the same field element would
+give the sender and the seed-holding recipient different secrets.
+
 Public DER uses SubjectPublicKeyInfo over RFC 5280 with the canonical raw
 octets in a BIT STRING and zero padding bits. Private DER uses the version-0
 PrivateKeyInfo form of RFC 5958 with the canonical raw octets directly in the
