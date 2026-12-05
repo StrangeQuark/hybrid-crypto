@@ -1,0 +1,31 @@
+{
+  "properties": [
+    {
+      "name": "hybrid-crypto.enabled",
+      "description": "Enable automatic configuration of the HybridCrypto bean."
+    },
+    {
+      "name": "hybrid-crypto.experimental-algorithms-enabled",
+      "description": "Permit explicitly experimental suites, including X-Wing HPKE."
+    },
+    {
+      "name": "hybrid-crypto.register-bouncy-castle-provider",
+      "description": "Append the built-in Bouncy Castle provider to the JVM security provider list after validation."
+    }
+  ],
+  "hints": [
+    {
+      "name": "hybrid-crypto.encryption.suite",
+      "values": [
+        { "value": "X-WING-HPKE", "description": "Experimental HPKE and X-Wing key encapsulation." },
+        { "value": "NONE", "description": "Enable a signing-only configuration." }
+      ]
+    },
+    {
+      "name": "hybrid-crypto.signing.suite",
+      "values": [
+        { "value": "ML-DSA-65-ED25519", "description": "RFC 10073 composite signing." }
+      ]
+    }
+  ]
+}

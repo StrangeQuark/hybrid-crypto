@@ -1,0 +1,63 @@
+name: Build and verify
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        java: ['21', '25']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+          cache: maven
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: matrix.java == '21'
+        with:
+          go-version: '1.26.8'
+          cache: false
+      - name: Verify reactor
+        env:
+          GO_INTEROP: ${{ matrix.java == '21' }}
+        run: mvn -B -ntp -Pdistribution -Dhybrid.crypto.goInterop="$GO_INTEROP" clean verify
+      - name: Run examples
+        if: matrix.java == '21'
+        run: |
+          example_classpath='hybrid-crypto-examples/target/classes:hybrid-crypto-examples/target/dependency/*'
+          java -cp "$example_classpath" io.github.strangequark.hybridcrypto.examples.EncryptionExample
+          java -cp "$example_classpath" io.github.strangequark.hybridcrypto.examples.SigningExample
+      - name: Scan resolved dependencies with OSV
+        if: matrix.java == '21'
+        run: |
+          scanner="$RUNNER_TEMP/osv-scanner"
+          curl --fail --silent --show-error --location             'https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64'             --output "$scanner"
+          printf '%s  %s\n' 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8' "$scanner" | sha256sum --check
+          chmod u+x "$scanner"
+          "$scanner" scan source -L target/bom.json
+      - name: Upload software bill of materials
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cyclonedx-java-${{ matrix.java }}
+          path: |
+            target/bom.json
+            target/bom.xml
+            hybrid-crypto-*/target/bom.json
+            hybrid-crypto-*/target/bom.xml
+          if-no-files-found: ignore
