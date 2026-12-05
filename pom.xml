@@ -77,7 +77,7 @@
     </pluginManagement>
     <plugins>
       <plugin>
-        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><version>3.6.2</version>
+        <groupId>org.apache.maven.plugins</groupId><artifactId>maven-enforcer-plugin</artifactId><version>3.7.0</version>
         <executions><execution><id>build-tools</id><goals><goal>enforce</goal></goals>
           <configuration><rules>
             <requireJavaVersion><version>[21,)</version></requireJavaVersion>
